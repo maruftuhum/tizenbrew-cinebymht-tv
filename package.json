@@ -1,0 +1,31 @@
+{
+  "name": "tizenbrew-cinebymht-tv",
+  "version": "1.0.0",
+  "description": "Netflix-style TV interface for cineby.gd with full remote control support, virtual mouse, and ad blocking",
+  "author": "TizenBrew",
+  "license": "MIT",
+  "packageType": "mods",
+  "appName": "Cineby TV (Modified)",
+  "websiteURL": "https://cineby.gd",
+  "main": "index.js",
+  "keys": [
+    "MediaPlayPause",
+    "MediaPlay",
+    "MediaPause",
+    "MediaStop",
+    "MediaRewind",
+    "MediaFastForward",
+    "ColorF0Red"
+  ],
+  "keywords": [
+    "tizenbrew",
+    "tizen",
+    "cineby",
+    "netflix",
+    "tv",
+    "smart-tv"
+  ],
+  "engines": {
+    "node": ">=0.10.0"
+  }
+}
