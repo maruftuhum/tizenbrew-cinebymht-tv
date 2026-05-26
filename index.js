@@ -65,6 +65,10 @@
     injectedElements: []
   };
 
+  // Long-press Enter key helpers
+  var enterTimer = null;
+  var enterLongPressed = false;
+
   // ========================================
   // RECOVERY MODE: REMOVE ALL MODIFICATIONS
   // ========================================
@@ -319,7 +323,54 @@
         return null;
       };
 
-      // 2. Periodic scan to remove malicious redirect overlays and untrusted iframes
+      // 2. Intercept click events in the capturing phase to block ad redirects and overlays
+      window.addEventListener('click', function(e) {
+        var target = e.target;
+        if (!target) return;
+
+        // Check if the clicked element is an ad overlay (covers screen, high z-index)
+        var style = window.getComputedStyle(target);
+        var zIndex = parseInt(style.zIndex) || 0;
+        var width = target.offsetWidth || 0;
+        var height = target.offsetHeight || 0;
+
+        if (zIndex > 100 && 
+            width > window.innerWidth * 0.9 && 
+            height > window.innerHeight * 0.9 && 
+            !target.querySelector('video') && 
+            !target.querySelector('iframe') &&
+            target.id !== 'tv-virtual-pointer' &&
+            target.id !== 'tv-mouse-badge') {
+          console.log('Cineby TV: Blocked click on ad overlay. Removing overlay element:', target);
+          e.preventDefault();
+          e.stopPropagation();
+          if (target.parentNode) {
+            target.parentNode.removeChild(target);
+          }
+          return false;
+        }
+
+        // Also check if they clicked on a link pointing to an external ad site
+        var anchor = target.closest('a');
+        if (anchor) {
+          var href = anchor.getAttribute('href') || '';
+          if (href && 
+              href.indexOf('cineby.gd') === -1 && 
+              href.indexOf('vidsrc') === -1 &&
+              href.indexOf('embed') === -1 &&
+              href.indexOf('player') === -1 &&
+              href.indexOf('/') !== 0 && 
+              href.indexOf('#') !== 0 &&
+              href.indexOf('javascript:') !== 0) {
+            console.log('Cineby TV: Blocked click on third-party ad link:', href);
+            e.preventDefault();
+            e.stopPropagation();
+            return false;
+          }
+        }
+      }, true); // Capturing phase
+
+      // 3. Periodic scan to remove malicious redirect overlays and untrusted iframes
       setInterval(function() {
         // A. Remove any iframe that does not host video playback or verified widgets
         var iframes = document.querySelectorAll('iframe');
@@ -373,6 +424,9 @@
               div.style.display = 'none';
               div.style.visibility = 'hidden';
               div.style.pointerEvents = 'none';
+              if (div.parentNode) {
+                div.parentNode.removeChild(div);
+              }
             }
           }
         }
@@ -738,6 +792,25 @@
       return;
     }
 
+    // Enter keydown starts long-press detection
+    if (keyCode === 13) {
+      if (document.activeElement && 
+          (document.activeElement.tagName.toLowerCase() === 'input' || 
+           document.activeElement.tagName.toLowerCase() === 'textarea')) {
+        // Let it fall through
+      } else {
+        e.preventDefault();
+        e.stopPropagation();
+        enterLongPressed = false;
+        clearTimeout(enterTimer);
+        enterTimer = setTimeout(function() {
+          enterLongPressed = true;
+          toggleMouseMode();
+        }, 1000);
+        return;
+      }
+    }
+
     // Handle Virtual Mouse Mode inputs
     if (state.mouseMode) {
       switch (keyCode) {
@@ -756,28 +829,6 @@
         case 40: // Down
           e.preventDefault();
           updateVirtualMouse(0, state.mouseSpeed);
-          break;
-        case 13: // Enter
-          e.preventDefault();
-          var el = document.elementFromPoint(state.mouseX, state.mouseY);
-          if (el) {
-            try {
-              console.log('Cineby TV: Clicked element under cursor:', el);
-              var interactable = el.closest('a, button, input, textarea, [role="button"]');
-              if (interactable) {
-                var tagName = interactable.tagName.toLowerCase();
-                if (tagName === 'input' || tagName === 'textarea') {
-                  interactable.focus();
-                } else {
-                  interactable.click();
-                }
-              } else {
-                el.click();
-              }
-            } catch (err) {
-              console.error('Cineby TV: Error clicking element under cursor:', err);
-            }
-          }
           break;
         case 10009: // Back/Return exits mouse mode
           e.preventDefault();
@@ -823,21 +874,6 @@
       case 40:
         e.preventDefault();
         moveFocus('down');
-        break;
-      case 13:
-        e.preventDefault();
-        if (state.lastFocus) {
-          try {
-            var tagName = state.lastFocus.tagName.toLowerCase();
-            if (tagName === 'input' || tagName === 'textarea') {
-              state.lastFocus.focus();
-            } else {
-              state.lastFocus.click();
-            }
-          } catch (err) {
-            console.error('Cineby TV: Error clicking/focusing element:', err);
-          }
-        }
         break;
       case 10009:
         e.preventDefault();
@@ -907,6 +943,63 @@
     }
 
     e.stopPropagation();
+  }
+
+  function handleKeyUp(e) {
+    var keyCode = e.keyCode;
+
+    if (keyCode === 13) {
+      clearTimeout(enterTimer);
+      
+      // If typing in an input, do nothing
+      if (document.activeElement && 
+          (document.activeElement.tagName.toLowerCase() === 'input' || 
+           document.activeElement.tagName.toLowerCase() === 'textarea')) {
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      if (!enterLongPressed) {
+        // Short press Enter - trigger action!
+        if (state.mouseMode) {
+          var el = document.elementFromPoint(state.mouseX, state.mouseY);
+          if (el) {
+            try {
+              console.log('Cineby TV: Clicked element under cursor on KeyUp:', el);
+              var interactable = el.closest('a, button, input, textarea, [role="button"]');
+              if (interactable) {
+                var tagName = interactable.tagName.toLowerCase();
+                if (tagName === 'input' || tagName === 'textarea') {
+                  interactable.focus();
+                } else {
+                  interactable.click();
+                }
+              } else {
+                el.click();
+              }
+            } catch (err) {
+              console.error('Cineby TV: Error clicking element under cursor:', err);
+            }
+          }
+        } else {
+          if (state.lastFocus) {
+            try {
+              var tagName = state.lastFocus.tagName.toLowerCase();
+              if (tagName === 'input' || tagName === 'textarea') {
+                state.lastFocus.focus();
+              } else {
+                state.lastFocus.click();
+              }
+            } catch (err) {
+              console.error('Cineby TV: Error clicking element:', err);
+            }
+          }
+        }
+      }
+      enterLongPressed = false;
+    }
   }
 
   // ========================================
@@ -1085,6 +1178,7 @@
 
       // Setup event listeners
       document.addEventListener('keydown', handleKeyDown, true);
+      document.addEventListener('keyup', handleKeyUp, true);
       window.addEventListener('resize', handleResize);
 
       // Setup observer for dynamic content
